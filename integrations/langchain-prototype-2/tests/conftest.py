@@ -111,7 +111,13 @@ STREAMED_REPLY = ['Booked', ' your', ' flight']
 
 
 class WordByWordModel(BaseChatModel):
-    """A fake LLM that streams `STREAMED_REPLY` one word at a time."""
+    """A fake LLM that streams `STREAMED_REPLY` one word at a time.
+
+    With `blocks`, each chunk's content is a list of text blocks, as some
+    models (e.g. Anthropic) stream it, instead of a string.
+    """
+
+    blocks: bool = False
 
     @property
     def _llm_type(self) -> str:
@@ -125,7 +131,12 @@ class WordByWordModel(BaseChatModel):
         self, *args: Any, **kwargs: Any
     ) -> AsyncIterator[ChatGenerationChunk]:
         for word in STREAMED_REPLY:
-            yield ChatGenerationChunk(message=AIMessageChunk(content=word))
+            content: Any = (
+                [{'type': 'text', 'text': word, 'index': 0}]
+                if self.blocks
+                else word
+            )
+            yield ChatGenerationChunk(message=AIMessageChunk(content=content))
 
 
 def build_streaming_graph() -> CompiledStateGraph[Any, Any, Any, Any]:

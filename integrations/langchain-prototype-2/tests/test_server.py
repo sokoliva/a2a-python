@@ -31,6 +31,8 @@ from a2a.types import (
 )
 from tests.conftest import (
     AGENT_URL,
+    STREAMED_REPLY,
+    WordByWordModel,
     build_booking_graph,
     build_echo_graph,
     build_failing_graph,
@@ -261,4 +263,43 @@ async def test_token_streaming_is_opt_in(make_client: Any) -> None:
 
     assert len(chunks) > 2
     assert chunks[-1].last_chunk
+    assert len({c.artifact.artifact_id for c in chunks}) == 1
+
+
+async def test_streams_tokens_from_models_that_stream_content_blocks(
+    make_client: Any,
+) -> None:
+    # Some models (e.g. Anthropic) stream content as a list of blocks, not a
+    # string; their tokens must stream too.
+    model = WordByWordModel(blocks=True)
+
+    async def answer(state: MessagesState) -> dict[str, Any]:
+        return {'messages': [await model.ainvoke(state['messages'])]}
+
+    graph = (
+        StateGraph(MessagesState)
+        .add_node('answer', answer)
+        .add_edge(START, 'answer')
+        .add_edge('answer', END)
+        .compile()
+    )
+    http = make_client(graph, A2AServerConfig(stream_tokens=True))
+    client = await create_client(
+        AGENT_URL, client_config=ClientConfig(httpx_client=http)
+    )
+    request = SendMessageRequest(
+        message=Message(
+            role=Role.ROLE_USER,
+            message_id=str(uuid.uuid4()),
+            parts=text('hi'),
+        )
+    )
+    chunks = [
+        event.artifact_update
+        async for event in client.send_message(request)
+        if event.HasField('artifact_update')
+    ]
+
+    tokens = [get_artifact_text(c.artifact) for c in chunks if not c.last_chunk]
+    assert tokens == STREAMED_REPLY
     assert len({c.artifact.artifact_id for c in chunks}) == 1

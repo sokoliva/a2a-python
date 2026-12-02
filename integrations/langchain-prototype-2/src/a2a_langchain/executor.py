@@ -346,15 +346,14 @@ class LangGraphAgentExecutor(AgentExecutor):
                 and metadata.get('langgraph_node') not in nodes
             ):
                 return token_artifact_id
-            if isinstance(chunk, AIMessageChunk) and isinstance(
-                chunk.content, str
-            ):
-                if not chunk.content:
-                    return token_artifact_id
+            # `.text` covers both string content and a list of content
+            # blocks (e.g. Anthropic), and skips reasoning/tool-call blocks.
+            text = chunk.text if isinstance(chunk, AIMessageChunk) else ''
+            if text:
                 first = token_artifact_id is None
                 token_artifact_id = token_artifact_id or uuid.uuid4().hex
                 await updater.add_artifact(
-                    [Part(text=chunk.content)],
+                    [Part(text=text)],
                     artifact_id=token_artifact_id,
                     name=RESPONSE_ARTIFACT_NAME,
                     append=not first,
